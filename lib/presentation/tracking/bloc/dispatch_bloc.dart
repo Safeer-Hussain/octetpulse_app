@@ -6,8 +6,10 @@ import 'package:uuid/uuid.dart';
 import '../../../domain/entities/dispatch_task.dart';
 import '../../../domain/entities/field_agent.dart';
 import '../../../domain/entities/geofence_zone.dart';
+import '../../../domain/entities/route_waypoint.dart';
 import '../../../domain/repositories/dispatch_repository.dart';
 import '../../../domain/repositories/geofence_repository.dart';
+import '../../../domain/services/route_optimizer.dart';
 import 'dispatch_event.dart';
 import 'dispatch_state.dart';
 
@@ -32,6 +34,11 @@ class DispatchBloc extends Bloc<DispatchEvent, DispatchState> {
     on<SavePolygonZoneEvent>(_onSavePolygonZone);
     on<SetActiveGeofenceZoneEvent>(_onSetActiveGeofenceZone);
     on<DeleteGeofenceZoneEvent>(_onDeleteGeofenceZone);
+    on<OptimizeAgentRouteEvent>(_onOptimizeAgentRoute);
+    on<AddDispatchWaypointEvent>(_onAddDispatchWaypoint);
+    on<ToggleWaypointCompleteEvent>(_onToggleWaypointComplete);
+    on<DeleteDispatchWaypointEvent>(_onDeleteDispatchWaypoint);
+    on<ToggleRouteOverlayEvent>(_onToggleRouteOverlay);
   }
 
   Future<void> _onLoadDispatchData(
@@ -42,6 +49,7 @@ class DispatchBloc extends Bloc<DispatchEvent, DispatchState> {
     try {
       final agents = await _repository.getFieldAgents();
       final tasks = await _repository.getDispatchTasks();
+      final waypoints = await _repository.getWaypoints();
 
       List<GeofenceZone> zones = [];
       GeofenceZone? activeZone;
@@ -51,11 +59,29 @@ class DispatchBloc extends Bloc<DispatchEvent, DispatchState> {
         activeZone = await _geofenceRepository.getActiveGeofenceZone();
       }
 
+      final initialPlans = <String, OptimizedRoutePlan>{};
+      for (final agent in agents) {
+        final agentWaypoints =
+            waypoints.where((w) => w.agentId == agent.id).toList()
+              ..sort((a, b) => a.sequenceOrder.compareTo(b.sequenceOrder));
+        if (agentWaypoints.isNotEmpty) {
+          initialPlans[agent.id] = RouteOptimizer.evaluateCurrentRoute(
+            agentId: agent.id,
+            originLat: agent.currentLat,
+            originLng: agent.currentLng,
+            waypoints: agentWaypoints,
+            averageSpeedKmh: agent.speedKmh,
+          );
+        }
+      }
+
       emit(
         state.copyWith(
           status: DispatchStatusState.loaded,
           agents: agents,
           tasks: tasks,
+          waypoints: waypoints,
+          routePlansByAgent: initialPlans,
           selectedAgent: agents.isNotEmpty ? agents.first : null,
           geofenceZones: zones,
           activeGeofenceZone: activeZone,
@@ -403,6 +429,269 @@ class DispatchBloc extends Bloc<DispatchEvent, DispatchState> {
     } catch (e) {
       emit(state.copyWith(errorMessage: 'Failed to delete zone: $e'));
     }
+  }
+
+  Future<void> _onOptimizeAgentRoute(
+    OptimizeAgentRouteEvent event,
+    Emitter<DispatchState> emit,
+  ) async {
+    try {
+      final agentMatches = state.agents.where((a) => a.id == event.agentId);
+      if (agentMatches.isEmpty) {
+        emit(
+          state.copyWith(
+            errorMessage: 'Agent ${event.agentId} not found in active fleet.',
+          ),
+        );
+        return;
+      }
+      final agent = agentMatches.first;
+      final agentWaypoints = state.waypointsForAgent(agent.id);
+
+      if (agentWaypoints.where((w) => !w.isCompleted).isEmpty) {
+        emit(
+          state.copyWith(
+            errorMessage:
+                'Add at least one pending waypoint before optimizing route.',
+          ),
+        );
+        return;
+      }
+
+      final plan = RouteOptimizer.optimizeMultiStopRoute(
+        agentId: agent.id,
+        originLat: agent.currentLat,
+        originLng: agent.currentLng,
+        waypoints: agentWaypoints,
+        averageSpeedKmh: agent.speedKmh,
+        respectPriority: event.respectPriority,
+        useCorridorNetwork: true,
+      );
+
+      await _repository.saveOptimizedWaypoints(
+        agent.id,
+        plan.orderedWaypoints,
+        plan.polylineCoordinates,
+        plan.totalTravelTimeMins,
+      );
+
+      final otherWaypoints = state.waypoints
+          .where((w) => w.agentId != agent.id)
+          .toList();
+      final updatedAllWaypoints = [...otherWaypoints, ...plan.orderedWaypoints];
+
+      final pendingOrdered = plan.orderedWaypoints
+          .where((w) => !w.isCompleted)
+          .toList();
+      final nextDest = pendingOrdered.isNotEmpty
+          ? pendingOrdered.first.clientName
+          : agent.destinationName;
+      final nextEta = pendingOrdered.isNotEmpty
+          ? pendingOrdered.first.cumulativeEtaMins
+          : agent.currentEtaMins;
+
+      final updatedAgents = state.agents.map((a) {
+        if (a.id == agent.id) {
+          return a.copyWith(
+            routeCoordinates: plan.polylineCoordinates,
+            destinationName: nextDest,
+            currentEtaMins: nextEta,
+          );
+        }
+        return a;
+      }).toList();
+
+      final updatedSelected = state.selectedAgent?.id == agent.id
+          ? updatedAgents.firstWhere((a) => a.id == agent.id)
+          : state.selectedAgent;
+
+      final updatedPlans = Map<String, OptimizedRoutePlan>.from(
+        state.routePlansByAgent,
+      )..[agent.id] = plan;
+
+      final savingsInfo = plan.distanceSavedKm > 0
+          ? ' (saved ${plan.distanceSavedKm.toStringAsFixed(1)} km)'
+          : '';
+
+      emit(
+        state.copyWith(
+          agents: updatedAgents,
+          waypoints: updatedAllWaypoints,
+          routePlansByAgent: updatedPlans,
+          selectedAgent: updatedSelected,
+          showOptimizedRoutes: true,
+          feedbackMessage:
+              'Route optimized for ${agent.name}: ${plan.totalDistanceKm.toStringAsFixed(1)} km$savingsInfo, est. ${plan.estimatedFuelLiters.toStringAsFixed(2)} L fuel.',
+        ),
+      );
+    } catch (e) {
+      emit(state.copyWith(errorMessage: 'Route optimization failed: $e'));
+    }
+  }
+
+  Future<void> _onAddDispatchWaypoint(
+    AddDispatchWaypointEvent event,
+    Emitter<DispatchState> emit,
+  ) async {
+    try {
+      final agentMatches = state.agents.where((a) => a.id == event.agentId);
+      if (agentMatches.isEmpty) {
+        emit(state.copyWith(errorMessage: 'Selected agent not available.'));
+        return;
+      }
+      final agent = agentMatches.first;
+      final existingForAgent = state.waypointsForAgent(agent.id);
+      final nextSeq = existingForAgent.isEmpty
+          ? 1
+          : existingForAgent
+                    .map((w) => w.sequenceOrder)
+                    .reduce((a, b) => a > b ? a : b) +
+                1;
+
+      final newWaypoint = DispatchWaypoint(
+        id: 'WPT-${_uuid.v4().substring(0, 6).toUpperCase()}',
+        agentId: event.agentId,
+        clientName: event.clientName,
+        address: event.address,
+        latitude: event.latitude,
+        longitude: event.longitude,
+        priority: event.priority,
+        estimatedServiceMins: event.estimatedServiceMins,
+        sequenceOrder: nextSeq,
+        isCompleted: false,
+      );
+
+      await _repository.addWaypoint(newWaypoint);
+      final updatedWaypoints = [...state.waypoints, newWaypoint];
+      final agentWaypoints =
+          updatedWaypoints.where((w) => w.agentId == agent.id).toList()
+            ..sort((a, b) => a.sequenceOrder.compareTo(b.sequenceOrder));
+
+      final plan = RouteOptimizer.evaluateCurrentRoute(
+        agentId: agent.id,
+        originLat: agent.currentLat,
+        originLng: agent.currentLng,
+        waypoints: agentWaypoints,
+        averageSpeedKmh: agent.speedKmh,
+      );
+
+      final updatedPlans = Map<String, OptimizedRoutePlan>.from(
+        state.routePlansByAgent,
+      )..[agent.id] = plan;
+
+      emit(
+        state.copyWith(
+          waypoints: updatedWaypoints,
+          routePlansByAgent: updatedPlans,
+          feedbackMessage:
+              'Added waypoint "${newWaypoint.clientName}" for ${agent.name}. Tap Optimize Route to reorder.',
+        ),
+      );
+    } catch (e) {
+      emit(state.copyWith(errorMessage: 'Failed to add waypoint: $e'));
+    }
+  }
+
+  Future<void> _onToggleWaypointComplete(
+    ToggleWaypointCompleteEvent event,
+    Emitter<DispatchState> emit,
+  ) async {
+    try {
+      final idx = state.waypoints.indexWhere((w) => w.id == event.waypointId);
+      if (idx < 0) return;
+
+      final current = state.waypoints[idx];
+      final updated = await _repository.toggleWaypointCompletion(
+        current.id,
+        !current.isCompleted,
+      );
+
+      final updatedWaypoints = state.waypoints
+          .map((w) => w.id == updated.id ? updated : w)
+          .toList();
+
+      final agentMatches = state.agents.where((a) => a.id == updated.agentId);
+      final updatedPlans = Map<String, OptimizedRoutePlan>.from(
+        state.routePlansByAgent,
+      );
+      if (agentMatches.isNotEmpty) {
+        final agent = agentMatches.first;
+        final agentWps =
+            updatedWaypoints.where((w) => w.agentId == agent.id).toList()
+              ..sort((a, b) => a.sequenceOrder.compareTo(b.sequenceOrder));
+        updatedPlans[agent.id] = RouteOptimizer.evaluateCurrentRoute(
+          agentId: agent.id,
+          originLat: agent.currentLat,
+          originLng: agent.currentLng,
+          waypoints: agentWps,
+          averageSpeedKmh: agent.speedKmh,
+        );
+      }
+
+      emit(
+        state.copyWith(
+          waypoints: updatedWaypoints,
+          routePlansByAgent: updatedPlans,
+          feedbackMessage: updated.isCompleted
+              ? 'Stop "${updated.clientName}" marked visited.'
+              : 'Stop "${updated.clientName}" reopened in queue.',
+        ),
+      );
+    } catch (e) {
+      emit(state.copyWith(errorMessage: 'Failed to update waypoint: $e'));
+    }
+  }
+
+  Future<void> _onDeleteDispatchWaypoint(
+    DeleteDispatchWaypointEvent event,
+    Emitter<DispatchState> emit,
+  ) async {
+    try {
+      final idx = state.waypoints.indexWhere((w) => w.id == event.waypointId);
+      if (idx < 0) return;
+      final removed = state.waypoints[idx];
+
+      await _repository.deleteWaypoint(event.waypointId);
+      final updatedWaypoints = state.waypoints
+          .where((w) => w.id != event.waypointId)
+          .toList();
+
+      final agentMatches = state.agents.where((a) => a.id == removed.agentId);
+      final updatedPlans = Map<String, OptimizedRoutePlan>.from(
+        state.routePlansByAgent,
+      );
+      if (agentMatches.isNotEmpty) {
+        final agent = agentMatches.first;
+        final agentWps =
+            updatedWaypoints.where((w) => w.agentId == agent.id).toList()
+              ..sort((a, b) => a.sequenceOrder.compareTo(b.sequenceOrder));
+        updatedPlans[agent.id] = RouteOptimizer.evaluateCurrentRoute(
+          agentId: agent.id,
+          originLat: agent.currentLat,
+          originLng: agent.currentLng,
+          waypoints: agentWps,
+          averageSpeedKmh: agent.speedKmh,
+        );
+      }
+
+      emit(
+        state.copyWith(
+          waypoints: updatedWaypoints,
+          routePlansByAgent: updatedPlans,
+          feedbackMessage: 'Waypoint "${removed.clientName}" removed.',
+        ),
+      );
+    } catch (e) {
+      emit(state.copyWith(errorMessage: 'Failed to remove waypoint: $e'));
+    }
+  }
+
+  void _onToggleRouteOverlay(
+    ToggleRouteOverlayEvent event,
+    Emitter<DispatchState> emit,
+  ) {
+    final next = event.forceState ?? !state.showOptimizedRoutes;
+    emit(state.copyWith(showOptimizedRoutes: next));
   }
 
   @override

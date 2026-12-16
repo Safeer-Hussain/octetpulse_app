@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../domain/entities/dispatch_task.dart';
 import '../../domain/entities/field_agent.dart';
+import '../../domain/entities/route_waypoint.dart';
 import '../../domain/repositories/dispatch_repository.dart';
 import '../datasources/local/app_database.dart';
 
@@ -83,6 +84,103 @@ class DispatchRepositoryImpl implements DispatchRepository {
       whereArgs: [taskId],
     );
     return _mapToDispatchTask(maps.first);
+  }
+
+  @override
+  Future<List<DispatchWaypoint>> getWaypoints({String? agentId}) async {
+    final db = await _db.database;
+    final maps = await db.query(
+      'dispatch_waypoints',
+      where: agentId != null ? 'agentId = ?' : null,
+      whereArgs: agentId != null ? [agentId] : null,
+      orderBy: 'sequenceOrder ASC',
+    );
+    return maps.map((m) => DispatchWaypoint.fromMap(m)).toList();
+  }
+
+  @override
+  Future<DispatchWaypoint> addWaypoint(DispatchWaypoint waypoint) async {
+    final db = await _db.database;
+    await db.insert('dispatch_waypoints', waypoint.toMap());
+    return waypoint;
+  }
+
+  @override
+  Future<void> saveOptimizedWaypoints(
+    String agentId,
+    List<DispatchWaypoint> orderedWaypoints,
+    List<List<double>> polylineCoordinates,
+    int totalEtaMins,
+  ) async {
+    final db = await _db.database;
+    final batch = db.batch();
+    for (final wp in orderedWaypoints) {
+      batch.update(
+        'dispatch_waypoints',
+        {
+          'sequenceOrder': wp.sequenceOrder,
+          'distanceFromPrevKm': wp.distanceFromPrevKm,
+          'cumulativeEtaMins': wp.cumulativeEtaMins,
+          'isCompleted': wp.isCompleted ? 1 : 0,
+        },
+        where: 'id = ?',
+        whereArgs: [wp.id],
+      );
+    }
+
+    if (polylineCoordinates.isNotEmpty) {
+      final firstPending = orderedWaypoints
+          .where((w) => !w.isCompleted)
+          .toList();
+      final nextDest = firstPending.isNotEmpty
+          ? firstPending.first.clientName
+          : 'All Stops Completed';
+      final nextEta = firstPending.isNotEmpty
+          ? firstPending.first.cumulativeEtaMins
+          : totalEtaMins;
+
+      batch.update(
+        'field_agents',
+        {
+          'routeCoordinates': jsonEncode(polylineCoordinates),
+          'destinationName': nextDest,
+          'currentEtaMins': nextEta,
+        },
+        where: 'id = ?',
+        whereArgs: [agentId],
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  @override
+  Future<DispatchWaypoint> toggleWaypointCompletion(
+    String waypointId,
+    bool isCompleted,
+  ) async {
+    final db = await _db.database;
+    await db.update(
+      'dispatch_waypoints',
+      {'isCompleted': isCompleted ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [waypointId],
+    );
+    final maps = await db.query(
+      'dispatch_waypoints',
+      where: 'id = ?',
+      whereArgs: [waypointId],
+    );
+    return DispatchWaypoint.fromMap(maps.first);
+  }
+
+  @override
+  Future<void> deleteWaypoint(String waypointId) async {
+    final db = await _db.database;
+    await db.delete(
+      'dispatch_waypoints',
+      where: 'id = ?',
+      whereArgs: [waypointId],
+    );
   }
 
   FieldAgent _mapToFieldAgent(Map<String, dynamic> map) {

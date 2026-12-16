@@ -6,11 +6,13 @@ import 'package:latlong2/latlong.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/app_feedback.dart';
 import '../../../domain/entities/field_agent.dart';
+import '../../../domain/entities/route_waypoint.dart';
 import '../../voip/bloc/voip_bloc.dart';
 import '../../voip/bloc/voip_event.dart';
 import '../bloc/dispatch_bloc.dart';
 import '../bloc/dispatch_event.dart';
 import '../bloc/dispatch_state.dart';
+import 'add_waypoint_modal.dart';
 import 'assign_dispatch_modal.dart';
 
 class FieldTrackerView extends StatefulWidget {
@@ -22,6 +24,7 @@ class FieldTrackerView extends StatefulWidget {
 
 class _FieldTrackerViewState extends State<FieldTrackerView> {
   final MapController _mapController = MapController();
+  bool _respectPriorityTsp = false;
 
   void _openAssignModal(BuildContext context, FieldAgent agent) {
     showModalBottomSheet(
@@ -32,6 +35,18 @@ class _FieldTrackerViewState extends State<FieldTrackerView> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (_) => AssignDispatchModal(agent: agent),
+    );
+  }
+
+  void _openAddWaypointModal(BuildContext context, FieldAgent agent) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (_) => AddWaypointModal(agent: agent),
     );
   }
 
@@ -375,6 +390,12 @@ class _FieldTrackerViewState extends State<FieldTrackerView> {
               children: [
                 if (state.selectedAgent != null) ...[
                   _buildAgentDetailCard(context, state.selectedAgent!, state),
+                  const SizedBox(height: 12),
+                  _buildRouteOptimizationCard(
+                    context,
+                    state.selectedAgent!,
+                    state,
+                  ),
                   const SizedBox(height: 16),
                 ],
                 _buildFleetList(context, state),
@@ -402,6 +423,12 @@ class _FieldTrackerViewState extends State<FieldTrackerView> {
               children: [
                 if (state.selectedAgent != null) ...[
                   _buildAgentDetailCard(context, state.selectedAgent!, state),
+                  const SizedBox(height: 12),
+                  _buildRouteOptimizationCard(
+                    context,
+                    state.selectedAgent!,
+                    state,
+                  ),
                   const SizedBox(height: 12),
                 ],
                 _buildFleetList(context, state),
@@ -585,6 +612,79 @@ class _FieldTrackerViewState extends State<FieldTrackerView> {
             color: isSelected
                 ? colorScheme.secondary
                 : colorScheme.primary.withValues(alpha: 0.4),
+          ),
+        );
+      }
+    }
+
+    // Render optimized multi-stop TSP route polyline & numbered waypoint markers
+    if (state.showOptimizedRoutes && state.selectedAgent != null) {
+      final selectedPlan = state.selectedAgentRoutePlan;
+      final selectedStops = state.selectedAgentWaypoints;
+
+      if (selectedPlan != null &&
+          selectedPlan.polylineCoordinates.length >= 2) {
+        final tspPoints = selectedPlan.polylineCoordinates
+            .map((c) => LatLng(c[0], c[1]))
+            .toList();
+        polylines.add(
+          Polyline(
+            points: tspPoints,
+            strokeWidth: selectedPlan.isOptimized ? 4.2 : 2.8,
+            color: selectedPlan.isOptimized
+                ? colorScheme.tertiary
+                : colorScheme.primary.withValues(alpha: 0.65),
+          ),
+        );
+      }
+
+      for (int idx = 0; idx < selectedStops.length; idx++) {
+        final wp = selectedStops[idx];
+        final displayOrder = wp.sequenceOrder > 0 ? wp.sequenceOrder : idx + 1;
+        markers.add(
+          Marker(
+            point: LatLng(wp.latitude, wp.longitude),
+            width: 30,
+            height: 30,
+            child: GestureDetector(
+              onTap: () {
+                _mapController.move(LatLng(wp.latitude, wp.longitude), 13.5);
+                AppFeedback.showInfo(
+                  context,
+                  'Stop #$displayOrder: ${wp.clientName} (${wp.priority}, ETA +${wp.cumulativeEtaMins}m)',
+                );
+              },
+              child: Container(
+                decoration: BoxDecoration(
+                  color: wp.isCompleted
+                      ? colorScheme.secondaryContainer
+                      : colorScheme.tertiary,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: wp.isCompleted
+                        ? colorScheme.secondary
+                        : colorScheme.onTertiary,
+                    width: 2,
+                  ),
+                ),
+                child: Center(
+                  child: wp.isCompleted
+                      ? Icon(
+                          Icons.check,
+                          size: 14,
+                          color: colorScheme.onSecondaryContainer,
+                        )
+                      : Text(
+                          '$displayOrder',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: colorScheme.onTertiary,
+                          ),
+                        ),
+                ),
+              ),
+            ),
           ),
         );
       }
@@ -985,6 +1085,380 @@ class _FieldTrackerViewState extends State<FieldTrackerView> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildRouteOptimizationCard(
+    BuildContext context,
+    FieldAgent agent,
+    DispatchState state,
+  ) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final waypoints = state.selectedAgentWaypoints;
+    final plan = state.selectedAgentRoutePlan;
+    final pendingCount = waypoints.where((w) => !w.isCompleted).length;
+
+    return Card(
+      color: colorScheme.surfaceContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.alt_route, size: 18, color: colorScheme.tertiary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Multi-Stop Route Optimizer ($pendingCount pending)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: colorScheme.onSurface,
+                        ),
+                      ),
+                      Text(
+                        plan?.isOptimized == true
+                            ? plan!.algorithmUsed
+                            : 'Dijkstra Corridor & 2-Opt TSP Engine',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: state.showOptimizedRoutes
+                      ? 'Hide Route Overlay'
+                      : 'Show Route Overlay',
+                  icon: Icon(
+                    state.showOptimizedRoutes
+                        ? Icons.visibility
+                        : Icons.visibility_off,
+                    size: 18,
+                    color: state.showOptimizedRoutes
+                        ? colorScheme.tertiary
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                  onPressed: () {
+                    context.read<DispatchBloc>().add(
+                      const ToggleRouteOverlayEvent(),
+                    );
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (plan != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: plan.isOptimized
+                        ? colorScheme.tertiary.withValues(alpha: 0.45)
+                        : colorScheme.outlineVariant,
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceAround,
+                        runAlignment: WrapAlignment.center,
+                        spacing: 12,
+                        runSpacing: 8,
+                        children: [
+                          _buildMetric(
+                            context,
+                            'Total Dist',
+                            '${plan.totalDistanceKm.toStringAsFixed(1)} km',
+                          ),
+                          _buildMetric(
+                            context,
+                            'Drive Time',
+                            '${plan.totalTravelTimeMins}m',
+                          ),
+                          _buildMetric(
+                            context,
+                            'Est. Fuel',
+                            '${plan.estimatedFuelLiters.toStringAsFixed(2)} L',
+                          ),
+                          _buildMetric(
+                            context,
+                            'Fuel Cost',
+                            '\$${plan.estimatedFuelCostUsd.toStringAsFixed(2)}',
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (plan.isOptimized && plan.distanceSavedKm > 0) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colorScheme.secondaryContainer,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.eco,
+                              size: 14,
+                              color: colorScheme.onSecondaryContainer,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                'Saved ${plan.distanceSavedKm.toStringAsFixed(1)} km (${plan.savingsPercent.toStringAsFixed(0)}% shorter vs unoptimized)',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: colorScheme.onSecondaryContainer,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: pendingCount > 0
+                      ? () {
+                          context.read<DispatchBloc>().add(
+                            OptimizeAgentRouteEvent(
+                              agentId: agent.id,
+                              respectPriority: _respectPriorityTsp,
+                            ),
+                          );
+                        }
+                      : null,
+                  icon: const Icon(Icons.auto_fix_high, size: 16),
+                  label: const Text(
+                    'Optimize Route',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openAddWaypointModal(context, agent),
+                  icon: const Icon(Icons.add_location_alt, size: 16),
+                  label: const Text('Add Stop', style: TextStyle(fontSize: 12)),
+                ),
+                FilterChip(
+                  label: const Text(
+                    'Priority SLA',
+                    style: TextStyle(fontSize: 11),
+                  ),
+                  selected: _respectPriorityTsp,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (val) =>
+                      setState(() => _respectPriorityTsp = val),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (waypoints.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'No multi-stop waypoints queued for ${agent.name}. Tap Add Stop to append client coordinates.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              )
+            else
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: waypoints.length,
+                separatorBuilder: (_, _) =>
+                    Divider(color: colorScheme.outlineVariant, height: 10),
+                itemBuilder: (ctx, idx) {
+                  return _buildWaypointRow(
+                    context,
+                    waypoints[idx],
+                    idx,
+                    colorScheme,
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWaypointRow(
+    BuildContext context,
+    DispatchWaypoint wp,
+    int index,
+    ColorScheme colorScheme,
+  ) {
+    final seq = wp.sequenceOrder > 0 ? wp.sequenceOrder : index + 1;
+    final priorityBg = wp.priority == 'Critical'
+        ? colorScheme.errorContainer
+        : (wp.priority == 'High'
+              ? colorScheme.tertiaryContainer
+              : colorScheme.surfaceContainerHighest);
+    final priorityFg = wp.priority == 'Critical'
+        ? colorScheme.onErrorContainer
+        : (wp.priority == 'High'
+              ? colorScheme.onTertiaryContainer
+              : colorScheme.onSurfaceVariant);
+
+    return InkWell(
+      onTap: () {
+        _mapController.move(LatLng(wp.latitude, wp.longitude), 13.5);
+      },
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: wp.isCompleted
+                    ? colorScheme.secondaryContainer
+                    : colorScheme.tertiary,
+                shape: BoxShape.circle,
+              ),
+              child: Center(
+                child: wp.isCompleted
+                    ? Icon(
+                        Icons.check,
+                        size: 14,
+                        color: colorScheme.onSecondaryContainer,
+                      )
+                    : Text(
+                        '$seq',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: colorScheme.onTertiary,
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        wp.clientName,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          decoration: wp.isCompleted
+                              ? TextDecoration.lineThrough
+                              : null,
+                          color: wp.isCompleted
+                              ? colorScheme.onSurfaceVariant
+                              : colorScheme.onSurface,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: priorityBg,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          wp.priority.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 8,
+                            fontWeight: FontWeight.bold,
+                            color: priorityFg,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    wp.isCompleted
+                        ? '${wp.address} • Completed'
+                        : '${wp.address} • +${wp.distanceFromPrevKm.toStringAsFixed(1)} km • ETA +${wp.cumulativeEtaMins}m',
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: wp.isCompleted ? 'Reopen Stop' : 'Mark Visited',
+              icon: Icon(
+                wp.isCompleted
+                    ? Icons.check_box
+                    : Icons.check_box_outline_blank,
+                size: 18,
+                color: wp.isCompleted
+                    ? colorScheme.secondary
+                    : colorScheme.onSurfaceVariant,
+              ),
+              onPressed: () {
+                context.read<DispatchBloc>().add(
+                  ToggleWaypointCompleteEvent(waypointId: wp.id),
+                );
+              },
+            ),
+            IconButton(
+              tooltip: 'Remove Waypoint',
+              icon: Icon(
+                Icons.close,
+                size: 16,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              onPressed: () {
+                context.read<DispatchBloc>().add(
+                  DeleteDispatchWaypointEvent(waypointId: wp.id),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
     );
   }
 

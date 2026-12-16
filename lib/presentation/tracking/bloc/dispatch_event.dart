@@ -139,3 +139,74 @@ class DeleteGeofenceZoneEvent extends DispatchEvent {
   @override
   List<Object?> get props => [zoneId];
 }
+
+class OptimizeAgentRouteEvent extends DispatchEvent {
+  final String agentId;
+  final bool respectPriority;
+
+  const OptimizeAgentRouteEvent({
+    required this.agentId,
+    this.respectPriority = false,
+  });
+
+  @override
+  List<Object?> get props => [agentId, respectPriority];
+}
+
+class AddDispatchWaypointEvent extends DispatchEvent {
+  final String agentId;
+  final String clientName;
+  final String address;
+  final double latitude;
+  final double longitude;
+  final String priority;
+  final int estimatedServiceMins;
+
+  const AddDispatchWaypointEvent({
+    required this.agentId,
+    required this.clientName,
+    required this.address,
+    required this.latitude,
+    required this.longitude,
+    required this.priority,
+    this.estimatedServiceMins = 25,
+  });
+
+  @override
+  List<Object?> get props => [
+    agentId,
+    clientName,
+    address,
+    latitude,
+    longitude,
+    priority,
+    estimatedServiceMins,
+  ];
+}
+
+class ToggleWaypointCompleteEvent extends DispatchEvent {
+  final String waypointId;
+
+  const ToggleWaypointCompleteEvent({required this.waypointId});
+
+  @override
+  List<Object?> get props => [waypointId];
+}
+
+class DeleteDispatchWaypointEvent extends DispatchEvent {
+  final String waypointId;
+
+  const DeleteDispatchWaypointEvent({required this.waypointId});
+
+  @override
+  List<Object?> get props => [waypointId];
+}
+
+class ToggleRouteOverlayEvent extends DispatchEvent {
+  final bool? forceState;
+
+  const ToggleRouteOverlayEvent({this.forceState});
+
+  @override
+  List<Object?> get props => [forceState];
+}

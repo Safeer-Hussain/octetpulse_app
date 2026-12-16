@@ -1,7 +1,7 @@
 class AppConstants {
   static const String appName = 'OctetPulse';
   static const String appTagline = 'Enterprise Workforce & Encrypted VoIP';
-  static const String appVersion = '1.0.0+1';
+  static const String appVersion = '1.0.2+3';
 
   // HQ Geofence Coordinates (Lahore Tech Corridor - Arfa Software Technology Park)
   static const double hqLatitude = 31.4754;

@@ -8,6 +8,7 @@ import 'package:octet_pulse_app/domain/entities/field_agent.dart';
 import 'package:octet_pulse_app/domain/entities/geofence_zone.dart';
 import 'package:octet_pulse_app/domain/entities/leave_request.dart';
 import 'package:octet_pulse_app/domain/entities/payroll_record.dart';
+import 'package:octet_pulse_app/domain/entities/route_waypoint.dart';
 import 'package:octet_pulse_app/domain/entities/shift_swap_notification.dart';
 import 'package:octet_pulse_app/domain/entities/shift_swap_proposal.dart';
 import 'package:octet_pulse_app/domain/entities/voip_call_log.dart';
@@ -248,6 +249,7 @@ class FakeVoipRepository implements VoipRepository {
 class FakeDispatchRepository implements DispatchRepository {
   List<FieldAgent> agents = [];
   List<DispatchTask> tasks = [];
+  List<DispatchWaypoint> waypoints = [];
 
   @override
   Future<List<FieldAgent>> getFieldAgents() async => agents;
@@ -275,6 +277,70 @@ class FakeDispatchRepository implements DispatchRepository {
     final updated = tasks[idx].copyWith(status: status);
     tasks[idx] = updated;
     return updated;
+  }
+
+  @override
+  Future<List<DispatchWaypoint>> getWaypoints({String? agentId}) async {
+    final matches = agentId == null
+        ? List<DispatchWaypoint>.from(waypoints)
+        : waypoints.where((w) => w.agentId == agentId).toList();
+    matches.sort((a, b) => a.sequenceOrder.compareTo(b.sequenceOrder));
+    return matches;
+  }
+
+  @override
+  Future<DispatchWaypoint> addWaypoint(DispatchWaypoint waypoint) async {
+    waypoints.add(waypoint);
+    return waypoint;
+  }
+
+  @override
+  Future<void> saveOptimizedWaypoints(
+    String agentId,
+    List<DispatchWaypoint> orderedWaypoints,
+    List<List<double>> polylineCoordinates,
+    int totalEtaMins,
+  ) async {
+    for (final wp in orderedWaypoints) {
+      final idx = waypoints.indexWhere((w) => w.id == wp.id);
+      if (idx >= 0) {
+        waypoints[idx] = wp;
+      } else {
+        waypoints.add(wp);
+      }
+    }
+    waypoints.sort((a, b) => a.sequenceOrder.compareTo(b.sequenceOrder));
+    final agentIdx = agents.indexWhere((a) => a.id == agentId);
+    if (agentIdx >= 0 && polylineCoordinates.isNotEmpty) {
+      final firstPending = orderedWaypoints
+          .where((w) => !w.isCompleted)
+          .toList();
+      agents[agentIdx] = agents[agentIdx].copyWith(
+        routeCoordinates: polylineCoordinates,
+        destinationName: firstPending.isNotEmpty
+            ? firstPending.first.clientName
+            : 'All Stops Completed',
+        currentEtaMins: firstPending.isNotEmpty
+            ? firstPending.first.cumulativeEtaMins
+            : totalEtaMins,
+      );
+    }
+  }
+
+  @override
+  Future<DispatchWaypoint> toggleWaypointCompletion(
+    String waypointId,
+    bool isCompleted,
+  ) async {
+    final idx = waypoints.indexWhere((w) => w.id == waypointId);
+    final updated = waypoints[idx].copyWith(isCompleted: isCompleted);
+    waypoints[idx] = updated;
+    return updated;
+  }
+
+  @override
+  Future<void> deleteWaypoint(String waypointId) async {
+    waypoints.removeWhere((w) => w.id == waypointId);
   }
 }
 

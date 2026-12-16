@@ -8,7 +8,7 @@ import '../../../domain/services/transcript_simulator.dart';
 
 class AppDatabase {
   static const String _dbName = 'octet_pulse_ledger.db';
-  static const int _dbVersion = 7;
+  static const int _dbVersion = 8;
 
   Database? _database;
 
@@ -153,6 +153,26 @@ class AppDatabase {
         );
       } catch (_) {}
     }
+    if (oldVersion < 8) {
+      try {
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS dispatch_waypoints (
+            id TEXT PRIMARY KEY,
+            agentId TEXT NOT NULL,
+            clientName TEXT NOT NULL,
+            address TEXT NOT NULL,
+            latitude REAL NOT NULL,
+            longitude REAL NOT NULL,
+            priority TEXT NOT NULL,
+            estimatedServiceMins INTEGER NOT NULL,
+            sequenceOrder INTEGER NOT NULL,
+            isCompleted INTEGER NOT NULL DEFAULT 0,
+            distanceFromPrevKm REAL NOT NULL DEFAULT 0.0,
+            cumulativeEtaMins INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
+      } catch (_) {}
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -263,6 +283,23 @@ class AppDatabase {
     ''');
 
     await db.execute('''
+      CREATE TABLE dispatch_waypoints (
+        id TEXT PRIMARY KEY,
+        agentId TEXT NOT NULL,
+        clientName TEXT NOT NULL,
+        address TEXT NOT NULL,
+        latitude REAL NOT NULL,
+        longitude REAL NOT NULL,
+        priority TEXT NOT NULL,
+        estimatedServiceMins INTEGER NOT NULL,
+        sequenceOrder INTEGER NOT NULL,
+        isCompleted INTEGER NOT NULL DEFAULT 0,
+        distanceFromPrevKm REAL NOT NULL DEFAULT 0.0,
+        cumulativeEtaMins INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+
+    await db.execute('''
       CREATE TABLE voip_call_logs (
         id TEXT PRIMARY KEY,
         calleeId TEXT NOT NULL,
@@ -369,6 +406,7 @@ class AppDatabase {
     await _seedVoipRecordingsIfEmpty(db);
     await _seedShiftSwapsIfEmpty(db);
     await _seedExpenseReceiptsIfEmpty(db);
+    await _seedDispatchWaypointsIfEmpty(db);
 
     final count =
         Sqflite.firstIntValue(
@@ -1277,6 +1315,171 @@ Payment: Corporate Mastercard *4419
           'createdAt': now.subtract(const Duration(days: 5)).toIso8601String(),
         });
 
+        await batch.commit(noResult: true);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _seedDispatchWaypointsIfEmpty(Database db) async {
+    try {
+      final count =
+          Sqflite.firstIntValue(
+            await db.rawQuery('SELECT COUNT(*) FROM dispatch_waypoints'),
+          ) ??
+          0;
+
+      if (count == 0) {
+        final batch = db.batch();
+
+        // AGT-01 (Hamza Sheikh) starts near Gulberg (31.5204, 74.3587) with zigzag stops
+        final waypoints = [
+          {
+            'id': 'WPT-101',
+            'agentId': 'AGT-01',
+            'clientName': 'Systems Limited HQ',
+            'address': 'E-1 Commercial, Johar Town, Lahore',
+            'latitude': 31.4697,
+            'longitude': 74.3164,
+            'priority': 'High',
+            'estimatedServiceMins': 30,
+            'sequenceOrder': 1,
+            'isCompleted': 0,
+            'distanceFromPrevKm': 6.92,
+            'cumulativeEtaMins': 12,
+          },
+          {
+            'id': 'WPT-102',
+            'agentId': 'AGT-01',
+            'clientName': 'Liberty Data Exchange',
+            'address': 'Liberty Roundabout, Gulberg III, Lahore',
+            'latitude': 31.5112,
+            'longitude': 74.3422,
+            'priority': 'Critical',
+            'estimatedServiceMins': 25,
+            'sequenceOrder': 2,
+            'isCompleted': 0,
+            'distanceFromPrevKm': 5.22,
+            'cumulativeEtaMins': 51,
+          },
+          {
+            'id': 'WPT-103',
+            'agentId': 'AGT-01',
+            'clientName': 'Arfa Tech Park Annex',
+            'address': 'Ferozepur Road, ASTP Campus, Lahore',
+            'latitude': 31.4754,
+            'longitude': 74.3436,
+            'priority': 'Standard',
+            'estimatedServiceMins': 20,
+            'sequenceOrder': 3,
+            'isCompleted': 0,
+            'distanceFromPrevKm': 3.98,
+            'cumulativeEtaMins': 83,
+          },
+          {
+            'id': 'WPT-104',
+            'agentId': 'AGT-01',
+            'clientName': 'Kalma Core Fiber Node',
+            'address': 'Kalma Chowk Underpass POP, Lahore',
+            'latitude': 31.5034,
+            'longitude': 74.3292,
+            'priority': 'High',
+            'estimatedServiceMins': 20,
+            'sequenceOrder': 4,
+            'isCompleted': 0,
+            'distanceFromPrevKm': 3.40,
+            'cumulativeEtaMins': 109,
+          },
+          // AGT-02 (Mustafa Khan) near Model Town (31.4697, 74.3164)
+          {
+            'id': 'WPT-201',
+            'agentId': 'AGT-02',
+            'clientName': 'Cavalry Ground Switch Hub',
+            'address': 'Commercial Area, Cavalry Ground, Lahore',
+            'latitude': 31.5015,
+            'longitude': 74.3665,
+            'priority': 'High',
+            'estimatedServiceMins': 25,
+            'sequenceOrder': 1,
+            'isCompleted': 0,
+            'distanceFromPrevKm': 5.92,
+            'cumulativeEtaMins': 10,
+          },
+          {
+            'id': 'WPT-202',
+            'agentId': 'AGT-02',
+            'clientName': 'Expo Telecom Terminal',
+            'address': 'Abdul Haque Rd, Johar Town, Lahore',
+            'latitude': 31.4680,
+            'longitude': 74.2680,
+            'priority': 'Critical',
+            'estimatedServiceMins': 30,
+            'sequenceOrder': 2,
+            'isCompleted': 0,
+            'distanceFromPrevKm': 10.05,
+            'cumulativeEtaMins': 52,
+          },
+          {
+            'id': 'WPT-203',
+            'agentId': 'AGT-02',
+            'clientName': 'Model Town Link POP',
+            'address': 'Link Road Commercial Zone, Lahore',
+            'latitude': 31.4840,
+            'longitude': 74.3150,
+            'priority': 'Standard',
+            'estimatedServiceMins': 20,
+            'sequenceOrder': 3,
+            'isCompleted': 0,
+            'distanceFromPrevKm': 4.80,
+            'cumulativeEtaMins': 90,
+          },
+          // AGT-03 (Ayesha Malik) near DHA Phase 5 (31.4820, 74.4010)
+          {
+            'id': 'WPT-301',
+            'agentId': 'AGT-03',
+            'clientName': 'Allama Iqbal Airport Gateway',
+            'address': 'Airport Link Corridor, Lahore',
+            'latitude': 31.5216,
+            'longitude': 74.4036,
+            'priority': 'Critical',
+            'estimatedServiceMins': 35,
+            'sequenceOrder': 1,
+            'isCompleted': 0,
+            'distanceFromPrevKm': 4.41,
+            'cumulativeEtaMins': 7,
+          },
+          {
+            'id': 'WPT-302',
+            'agentId': 'AGT-03',
+            'clientName': 'DHA Phase 5 Telecom Vault',
+            'address': 'Sector C Commercial, DHA Phase 5, Lahore',
+            'latitude': 31.4820,
+            'longitude': 74.4010,
+            'priority': 'High',
+            'estimatedServiceMins': 25,
+            'sequenceOrder': 2,
+            'isCompleted': 0,
+            'distanceFromPrevKm': 4.41,
+            'cumulativeEtaMins': 49,
+          },
+          {
+            'id': 'WPT-303',
+            'agentId': 'AGT-03',
+            'clientName': 'Netsol IT Tower Ring Road',
+            'address': 'Main Ring Road Tech Zone, Lahore',
+            'latitude': 31.5204,
+            'longitude': 74.3587,
+            'priority': 'Standard',
+            'estimatedServiceMins': 25,
+            'sequenceOrder': 3,
+            'isCompleted': 0,
+            'distanceFromPrevKm': 5.86,
+            'cumulativeEtaMins': 84,
+          },
+        ];
+
+        for (final w in waypoints) {
+          batch.insert('dispatch_waypoints', w);
+        }
         await batch.commit(noResult: true);
       }
     } catch (_) {}

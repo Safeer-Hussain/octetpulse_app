@@ -42,7 +42,7 @@ This backlog defines the 25 granular daily engineering sprints for OctetPulse. E
   - Fallback authentication flow when lighting is below threshold.
   - Widget tests for liveness challenge state progression.
 
-- [ ] **Sprint 7: Offline Route Optimization & Multi-Stop Dispatch Waypoints**
+- [x] **Sprint 7: Offline Route Optimization & Multi-Stop Dispatch Waypoints**
   - Implement Dijkstra / Travelling Salesperson Problem (TSP) heuristic for multi-client field visits.
   - Calculate optimal travel time, fuel burn estimate, and predicted client ETA.
   - Display optimized polyline order on `flutter_map` OpenStreetMap interface.
