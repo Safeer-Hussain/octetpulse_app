@@ -5,6 +5,9 @@ import '../../../core/utils/app_feedback.dart';
 import '../../../core/utils/app_formatters.dart';
 import '../../../domain/entities/employee.dart';
 import '../../../domain/entities/voip_recording.dart';
+import '../../ptt/bloc/ptt_bloc.dart';
+import '../../ptt/bloc/ptt_state.dart';
+import '../../ptt/views/ptt_channel_view.dart';
 import '../bloc/voip_bloc.dart';
 import '../bloc/voip_event.dart';
 import '../bloc/voip_state.dart';
@@ -22,6 +25,7 @@ class _VoipHubViewState extends State<VoipHubView>
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _transcriptSearchController =
       TextEditingController();
+  int _channelMode = 0; // 0 = Enterprise Directory, 1 = PTT Walkie-Talkie
 
   @override
   void initState() {
@@ -144,138 +148,207 @@ class _VoipHubViewState extends State<VoipHubView>
   ) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    return SingleChildScrollView(
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            controller: _searchController,
-            onChanged: (val) =>
-                context.read<VoipBloc>().add(SearchDirectoryEvent(val)),
-            decoration: InputDecoration(
-              hintText: 'Search organization members or channels...',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _searchController.text.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        _searchController.clear();
-                        context.read<VoipBloc>().add(
-                          const SearchDirectoryEvent(''),
-                        );
-                      },
-                    )
-                  : null,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
+    return Column(
+      children: [
+        BlocBuilder<PttBloc, PttState>(
+          builder: (context, pttState) {
+            final isBusy =
+                pttState.isLocalTransmitting || pttState.isPeerTransmitting;
+            return Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: isLandscape ? 12 : 16,
+                vertical: isLandscape ? 4 : 8,
               ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 12,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Enterprise Members (${state.filteredDirectory.length})',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.onSurface,
+              child: SegmentedButton<int>(
+                segments: [
+                  const ButtonSegment<int>(
+                    value: 0,
+                    icon: Icon(Icons.contacts_outlined, size: 16),
+                    label: Text(
+                      'Member Directory',
+                      style: TextStyle(fontSize: 12),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: state.filteredDirectory.length,
-                    separatorBuilder: (_, _) =>
-                        Divider(color: colorScheme.outlineVariant, height: 16),
-                    itemBuilder: (context, idx) {
-                      final emp = state.filteredDirectory[idx];
-                      return Row(
-                        children: [
-                          Stack(
+                  ButtonSegment<int>(
+                    value: 1,
+                    icon: Badge(
+                      isLabelVisible: isBusy || pttState.totalQueuedCount > 0,
+                      label: Text(
+                        pttState.totalQueuedCount > 0
+                            ? pttState.totalQueuedCount.toString()
+                            : 'TX',
+                      ),
+                      child: const Icon(Icons.settings_input_antenna, size: 16),
+                    ),
+                    label: const Text(
+                      'PTT Walkie-Talkie',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+                selected: {_channelMode},
+                onSelectionChanged: (val) {
+                  setState(() => _channelMode = val.first);
+                },
+              ),
+            );
+          },
+        ),
+        Expanded(
+          child: _channelMode == 1
+              ? const PttChannelView()
+              : SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: _searchController,
+                        onChanged: (val) => context.read<VoipBloc>().add(
+                          SearchDirectoryEvent(val),
+                        ),
+                        decoration: InputDecoration(
+                          hintText:
+                              'Search organization members or channels...',
+                          prefixIcon: const Icon(Icons.search),
+                          suffixIcon: _searchController.text.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    context.read<VoipBloc>().add(
+                                      const SearchDirectoryEvent(''),
+                                    );
+                                  },
+                                )
+                              : null,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              CircleAvatar(
-                                radius: 20,
-                                backgroundColor: colorScheme.primaryContainer,
-                                child: Text(
-                                  emp.name.substring(0, 1),
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: colorScheme.onPrimaryContainer,
-                                  ),
+                              Text(
+                                'Enterprise Members (${state.filteredDirectory.length})',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: colorScheme.onSurface,
                                 ),
                               ),
-                              Positioned(
-                                right: 0,
-                                bottom: 0,
-                                child: Container(
-                                  width: 10,
-                                  height: 10,
-                                  decoration: BoxDecoration(
-                                    color: emp.presenceStatus == 'Available'
-                                        ? colorScheme.secondary
-                                        : (emp.presenceStatus == 'In Call'
-                                              ? colorScheme.error
-                                              : colorScheme.primary),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: colorScheme.surface,
-                                      width: 1.5,
-                                    ),
-                                  ),
+                              const SizedBox(height: 12),
+                              ListView.separated(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                itemCount: state.filteredDirectory.length,
+                                separatorBuilder: (_, _) => Divider(
+                                  color: colorScheme.outlineVariant,
+                                  height: 16,
                                 ),
+                                itemBuilder: (context, idx) {
+                                  final emp = state.filteredDirectory[idx];
+                                  return Row(
+                                    children: [
+                                      Stack(
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 20,
+                                            backgroundColor:
+                                                colorScheme.primaryContainer,
+                                            child: Text(
+                                              emp.name.substring(0, 1),
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                color: colorScheme
+                                                    .onPrimaryContainer,
+                                              ),
+                                            ),
+                                          ),
+                                          Positioned(
+                                            right: 0,
+                                            bottom: 0,
+                                            child: Container(
+                                              width: 10,
+                                              height: 10,
+                                              decoration: BoxDecoration(
+                                                color:
+                                                    emp.presenceStatus ==
+                                                        'Available'
+                                                    ? colorScheme.secondary
+                                                    : (emp.presenceStatus ==
+                                                              'In Call'
+                                                          ? colorScheme.error
+                                                          : colorScheme
+                                                                .primary),
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color: colorScheme.surface,
+                                                  width: 1.5,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              emp.name,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w600,
+                                                color: colorScheme.onSurface,
+                                              ),
+                                            ),
+                                            Text(
+                                              '${emp.department} • ${emp.role}',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      IconButton.filledTonal(
+                                        onPressed: () =>
+                                            _callEmployee(context, emp),
+                                        icon: const Icon(Icons.call, size: 18),
+                                      ),
+                                    ],
+                                  );
+                                },
                               ),
                             ],
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  emp.name,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: colorScheme.onSurface,
-                                  ),
-                                ),
-                                Text(
-                                  '${emp.department} • ${emp.role}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton.filledTonal(
-                            onPressed: () => _callEmployee(context, emp),
-                            icon: const Icon(Icons.call, size: 18),
-                          ),
-                        ],
-                      );
-                    },
+                        ),
+                      ),
+                      const SizedBox(height: 80),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 80),
-        ],
-      ),
+                ),
+        ),
+      ],
     );
   }
 

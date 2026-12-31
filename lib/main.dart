@@ -15,6 +15,8 @@ import 'presentation/expense/bloc/expense_bloc.dart';
 import 'presentation/expense/bloc/expense_event.dart';
 import 'presentation/payroll/bloc/payroll_bloc.dart';
 import 'presentation/payroll/bloc/payroll_event.dart';
+import 'presentation/ptt/bloc/ptt_bloc.dart';
+import 'presentation/ptt/bloc/ptt_event.dart';
 import 'presentation/shift_swap/bloc/shift_swap_bloc.dart';
 import 'presentation/shift_swap/bloc/shift_swap_event.dart';
 import 'presentation/splash/splash_view.dart';
@@ -68,6 +70,9 @@ class OctetPulseApp extends StatelessWidget {
         BlocProvider<VoipBloc>(
           create: (_) =>
               getIt<VoipBloc>()..add(const LoadVoipDirectoryAndLogs()),
+        ),
+        BlocProvider<PttBloc>(
+          create: (_) => getIt<PttBloc>()..add(const LoadPttChannelsEvent()),
         ),
         BlocProvider<ShiftSwapBloc>(
           create: (_) =>

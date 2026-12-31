@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:octet_pulse_app/core/theme/app_theme.dart';
 import 'package:octet_pulse_app/domain/entities/employee.dart';
 import 'package:octet_pulse_app/domain/services/transcript_simulator.dart';
+import 'package:octet_pulse_app/presentation/ptt/bloc/ptt_bloc.dart';
+import 'package:octet_pulse_app/presentation/ptt/bloc/ptt_event.dart';
 import 'package:octet_pulse_app/presentation/voip/bloc/voip_bloc.dart';
 import 'package:octet_pulse_app/presentation/voip/bloc/voip_event.dart';
 import 'package:octet_pulse_app/presentation/voip/views/voip_hub_view.dart';
@@ -37,8 +39,16 @@ void main() {
     required bool isDark,
     required FakeVoipRepository repo,
   }) {
-    return BlocProvider<VoipBloc>(
-      create: (_) => VoipBloc(repo)..add(const LoadVoipDirectoryAndLogs()),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider<VoipBloc>(
+          create: (_) => VoipBloc(repo)..add(const LoadVoipDirectoryAndLogs()),
+        ),
+        BlocProvider<PttBloc>(
+          create: (_) =>
+              PttBloc(FakePttRepository())..add(const LoadPttChannelsEvent()),
+        ),
+      ],
       child: MaterialApp(
         theme: isDark ? AppTheme.darkTheme : AppTheme.lightTheme,
         home: const Scaffold(body: VoipHubView()),

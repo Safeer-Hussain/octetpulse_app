@@ -8,6 +8,7 @@ import 'package:octet_pulse_app/domain/entities/field_agent.dart';
 import 'package:octet_pulse_app/domain/entities/geofence_zone.dart';
 import 'package:octet_pulse_app/domain/entities/leave_request.dart';
 import 'package:octet_pulse_app/domain/entities/payroll_record.dart';
+import 'package:octet_pulse_app/domain/entities/ptt_channel.dart';
 import 'package:octet_pulse_app/domain/entities/route_waypoint.dart';
 import 'package:octet_pulse_app/domain/entities/shift_swap_notification.dart';
 import 'package:octet_pulse_app/domain/entities/shift_swap_proposal.dart';
@@ -19,6 +20,7 @@ import 'package:octet_pulse_app/domain/repositories/dispatch_repository.dart';
 import 'package:octet_pulse_app/domain/repositories/expense_repository.dart';
 import 'package:octet_pulse_app/domain/repositories/geofence_repository.dart';
 import 'package:octet_pulse_app/domain/repositories/payroll_repository.dart';
+import 'package:octet_pulse_app/domain/repositories/ptt_repository.dart';
 import 'package:octet_pulse_app/domain/repositories/shift_swap_repository.dart';
 import 'package:octet_pulse_app/domain/repositories/voip_repository.dart';
 
@@ -243,6 +245,64 @@ class FakeVoipRepository implements VoipRepository {
   Future<bool> toggleRecording({bool? forceState}) async {
     isRecordingActive = forceState ?? !isRecordingActive;
     return isRecordingActive;
+  }
+}
+
+class FakePttRepository implements PttRepository {
+  List<PttChannel> channels = [
+    const PttChannel(
+      id: 'PTT-GULBERG',
+      name: 'Gulberg Dispatch',
+      frequencyMhz: 446.025,
+      description: 'Half-duplex Gulberg sector dispatch channel.',
+      priority: PttChannelPriority.operational,
+      activeMembersCount: 14,
+    ),
+    const PttChannel(
+      id: 'PTT-DHA',
+      name: 'DHA Operations',
+      frequencyMhz: 446.075,
+      description: 'DHA Phase 5 & Ring Road operations channel.',
+      priority: PttChannelPriority.operational,
+      activeMembersCount: 11,
+    ),
+    const PttChannel(
+      id: 'PTT-EMERGENCY',
+      name: 'Emergency Response',
+      frequencyMhz: 446.150,
+      description: 'High-priority emergency preemption channel.',
+      priority: PttChannelPriority.emergency,
+      activeMembersCount: 26,
+    ),
+  ];
+
+  List<PttTalkSpurtLog> logs = [];
+
+  @override
+  Future<List<PttChannel>> getChannels() async =>
+      List<PttChannel>.from(channels);
+
+  @override
+  Future<List<PttTalkSpurtLog>> getTalkSpurtLogs({String? channelId}) async {
+    final items = channelId == null
+        ? List<PttTalkSpurtLog>.from(logs)
+        : logs.where((l) => l.channelId == channelId).toList();
+    items.sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    return items;
+  }
+
+  @override
+  Future<void> logTalkSpurt(PttTalkSpurtLog log) async {
+    logs.insert(0, log);
+  }
+
+  @override
+  Future<void> clearTalkSpurtLogs({String? channelId}) async {
+    if (channelId == null) {
+      logs.clear();
+    } else {
+      logs.removeWhere((l) => l.channelId == channelId);
+    }
   }
 }
 

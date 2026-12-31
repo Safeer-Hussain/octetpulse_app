@@ -48,7 +48,7 @@ This backlog defines the 25 granular daily engineering sprints for OctetPulse. E
   - Display optimized polyline order on `flutter_map` OpenStreetMap interface.
   - Unit tests for TSP distance ordering accuracy.
 
-- [ ] **Sprint 8: Push-to-Talk (PTT) Walkie-Talkie Channel Protocol**
+- [x] **Sprint 8: Push-to-Talk (PTT) Walkie-Talkie Channel Protocol**
   - Add dedicated half-duplex Push-to-Talk audio channel for field operations.
   - Dynamic channel switching (Gulberg Dispatch, DHA Operations, Emergency Response).
   - Low-latency visual talk-spurt indicator and queue arbitrator.

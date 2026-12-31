@@ -7,6 +7,7 @@ import 'package:octet_pulse_app/presentation/ai_copilot/cubit/ai_copilot_cubit.d
 import 'package:octet_pulse_app/presentation/attendance/bloc/attendance_bloc.dart';
 import 'package:octet_pulse_app/presentation/expense/bloc/expense_bloc.dart';
 import 'package:octet_pulse_app/presentation/payroll/bloc/payroll_bloc.dart';
+import 'package:octet_pulse_app/presentation/ptt/bloc/ptt_bloc.dart';
 import 'package:octet_pulse_app/presentation/shell/adaptive_scaffold.dart';
 import 'package:octet_pulse_app/presentation/shift_swap/bloc/shift_swap_bloc.dart';
 import 'package:octet_pulse_app/presentation/tracking/bloc/dispatch_bloc.dart';
@@ -37,6 +38,7 @@ void main() {
           BlocProvider<PayrollBloc>(create: (_) => PayrollBloc(fakePayroll)),
           BlocProvider<DispatchBloc>(create: (_) => DispatchBloc(fakeDispatch)),
           BlocProvider<VoipBloc>(create: (_) => VoipBloc(fakeVoip)),
+          BlocProvider<PttBloc>(create: (_) => PttBloc(FakePttRepository())),
           BlocProvider<ShiftSwapBloc>(
             create: (_) => ShiftSwapBloc(fakeShiftSwap),
           ),
@@ -77,6 +79,7 @@ void main() {
           BlocProvider<PayrollBloc>(create: (_) => PayrollBloc(fakePayroll)),
           BlocProvider<DispatchBloc>(create: (_) => DispatchBloc(fakeDispatch)),
           BlocProvider<VoipBloc>(create: (_) => VoipBloc(fakeVoip)),
+          BlocProvider<PttBloc>(create: (_) => PttBloc(FakePttRepository())),
           BlocProvider<ShiftSwapBloc>(
             create: (_) => ShiftSwapBloc(fakeShiftSwap),
           ),
@@ -136,6 +139,7 @@ void main() {
               create: (_) => DispatchBloc(fakeDispatch),
             ),
             BlocProvider<VoipBloc>(create: (_) => VoipBloc(fakeVoip)),
+            BlocProvider<PttBloc>(create: (_) => PttBloc(FakePttRepository())),
             BlocProvider<ShiftSwapBloc>(
               create: (_) => ShiftSwapBloc(fakeShiftSwap),
             ),

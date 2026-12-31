@@ -8,7 +8,7 @@ import '../../../domain/services/transcript_simulator.dart';
 
 class AppDatabase {
   static const String _dbName = 'octet_pulse_ledger.db';
-  static const int _dbVersion = 8;
+  static const int _dbVersion = 9;
 
   Database? _database;
 
@@ -169,6 +169,36 @@ class AppDatabase {
             isCompleted INTEGER NOT NULL DEFAULT 0,
             distanceFromPrevKm REAL NOT NULL DEFAULT 0.0,
             cumulativeEtaMins INTEGER NOT NULL DEFAULT 0
+          )
+        ''');
+      } catch (_) {}
+    }
+    if (oldVersion < 9) {
+      try {
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS ptt_channels (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            frequencyMhz REAL NOT NULL,
+            description TEXT NOT NULL,
+            priority TEXT NOT NULL,
+            activeMembersCount INTEGER NOT NULL,
+            cipher TEXT NOT NULL
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS ptt_talk_spurt_logs (
+            id TEXT PRIMARY KEY,
+            channelId TEXT NOT NULL,
+            channelName TEXT NOT NULL,
+            speakerId TEXT NOT NULL,
+            speakerName TEXT NOT NULL,
+            speakerRole TEXT NOT NULL,
+            startedAt TEXT NOT NULL,
+            durationMs INTEGER NOT NULL,
+            latencyMs INTEGER NOT NULL,
+            priority TEXT NOT NULL,
+            wasPreempted INTEGER NOT NULL DEFAULT 0
           )
         ''');
       } catch (_) {}
@@ -398,6 +428,34 @@ class AppDatabase {
         createdAt TEXT NOT NULL
       )
     ''');
+
+    await db.execute('''
+      CREATE TABLE ptt_channels (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        frequencyMhz REAL NOT NULL,
+        description TEXT NOT NULL,
+        priority TEXT NOT NULL,
+        activeMembersCount INTEGER NOT NULL,
+        cipher TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE ptt_talk_spurt_logs (
+        id TEXT PRIMARY KEY,
+        channelId TEXT NOT NULL,
+        channelName TEXT NOT NULL,
+        speakerId TEXT NOT NULL,
+        speakerName TEXT NOT NULL,
+        speakerRole TEXT NOT NULL,
+        startedAt TEXT NOT NULL,
+        durationMs INTEGER NOT NULL,
+        latencyMs INTEGER NOT NULL,
+        priority TEXT NOT NULL,
+        wasPreempted INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
   }
 
   Future<void> seedInitialDataIfEmpty() async {
@@ -407,6 +465,7 @@ class AppDatabase {
     await _seedShiftSwapsIfEmpty(db);
     await _seedExpenseReceiptsIfEmpty(db);
     await _seedDispatchWaypointsIfEmpty(db);
+    await _seedPttChannelsIfEmpty(db);
 
     final count =
         Sqflite.firstIntValue(
@@ -1480,6 +1539,108 @@ Payment: Corporate Mastercard *4419
         for (final w in waypoints) {
           batch.insert('dispatch_waypoints', w);
         }
+        await batch.commit(noResult: true);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _seedPttChannelsIfEmpty(Database db) async {
+    try {
+      final count =
+          Sqflite.firstIntValue(
+            await db.rawQuery('SELECT COUNT(*) FROM ptt_channels'),
+          ) ??
+          0;
+
+      if (count == 0) {
+        final batch = db.batch();
+        final channels = [
+          {
+            'id': 'PTT-GULBERG',
+            'name': 'Gulberg Dispatch',
+            'frequencyMhz': 446.025,
+            'description': 'Half-duplex tactical channel covering Main Boulevard, Liberty, and Kalma Chowk units.',
+            'priority': 'operational',
+            'activeMembersCount': 14,
+            'cipher': 'SRTP-AES256',
+          },
+          {
+            'id': 'PTT-DHA',
+            'name': 'DHA Operations',
+            'frequencyMhz': 446.075,
+            'description': 'Dedicated sector radio net for Phase 5 core vault, Ring Road, and Airport nodes.',
+            'priority': 'operational',
+            'activeMembersCount': 11,
+            'cipher': 'SRTP-AES256',
+          },
+          {
+            'id': 'PTT-EMERGENCY',
+            'name': 'Emergency Response',
+            'frequencyMhz': 446.150,
+            'description': 'High-priority preemption channel with instant override for CSO and critical outages.',
+            'priority': 'emergency',
+            'activeMembersCount': 26,
+            'cipher': 'SRTP-AES256',
+          },
+        ];
+
+        for (final ch in channels) {
+          batch.insert('ptt_channels', ch);
+        }
+
+        final now = DateTime.now();
+        final initialLogs = [
+          {
+            'id': 'PTT-LOG-101',
+            'channelId': 'PTT-GULBERG',
+            'channelName': 'Gulberg Dispatch',
+            'speakerId': 'EMP-107',
+            'speakerName': 'Hamza Sheikh',
+            'speakerRole': 'Senior Field Engineer',
+            'startedAt': now
+                .subtract(const Duration(minutes: 28))
+                .toIso8601String(),
+            'durationMs': 4200,
+            'latencyMs': 38,
+            'priority': 'operational',
+            'wasPreempted': 0,
+          },
+          {
+            'id': 'PTT-LOG-102',
+            'channelId': 'PTT-DHA',
+            'channelName': 'DHA Operations',
+            'speakerId': 'EMP-110',
+            'speakerName': 'Ayesha Malik',
+            'speakerRole': 'Site Reliability Engineer',
+            'startedAt': now
+                .subtract(const Duration(minutes: 15))
+                .toIso8601String(),
+            'durationMs': 6100,
+            'latencyMs': 44,
+            'priority': 'operational',
+            'wasPreempted': 0,
+          },
+          {
+            'id': 'PTT-LOG-103',
+            'channelId': 'PTT-EMERGENCY',
+            'channelName': 'Emergency Response',
+            'speakerId': 'EMP-116',
+            'speakerName': 'Shahmeer Khan',
+            'speakerRole': 'Chief Security Officer',
+            'startedAt': now
+                .subtract(const Duration(minutes: 9))
+                .toIso8601String(),
+            'durationMs': 3500,
+            'latencyMs': 31,
+            'priority': 'emergency',
+            'wasPreempted': 0,
+          },
+        ];
+
+        for (final log in initialLogs) {
+          batch.insert('ptt_talk_spurt_logs', log);
+        }
+
         await batch.commit(noResult: true);
       }
     } catch (_) {}

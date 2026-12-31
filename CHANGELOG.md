@@ -4,6 +4,17 @@ All notable changes to OctetPulse will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3] - 2026-12-31
+
+### Added
+- **Push-to-Talk (PTT) Walkie-Talkie Channel Protocol (Sprint 8)**:
+  - Implemented dedicated half-duplex Push-to-Talk radio architecture (`PttChannel`, `PttFloorLock`, `PttQueueEntry`, `PttTalkSpurtLog`).
+  - Built deterministic `PttArbitrator` enforcing single-speaker floor exclusivity, priority-FIFO arbitration queue ordering, max queue depth guards, 30s talk-spurt TTL auto-release, and emergency override preemption.
+  - Upgraded SQLite database (`AppDatabase` v9) with `ptt_channels` and `ptt_talk_spurt_logs` tables, pre-seeded with `Gulberg Dispatch` (446.025 MHz), `DHA Operations` (446.075 MHz), and `Emergency Response` (446.150 MHz).
+  - Implemented `PttBloc` with automatic floor lock release on channel switch, real-time low-latency talk-spurt waveform driver, peer TX simulation, and SQLite audit logging.
+  - Integrated `PttChannelView` into `VoipHubView` (`Directory & Channels` segmented switcher) with dual tap-latch and hold-to-talk PTT button, visual talk-spurt equalizer, TTL countdown bar, arbitration queue panel, and 800x360 landscape two-pane layout.
+  - Added 19 automated unit, BLoC, and widget tests covering floor locks, releases, queue arbitration, emergency preemption, channel switching, TTL expiry, and landscape overflow safety.
+
 ## [1.0.2] - 2026-12-16
 
 ### Added
